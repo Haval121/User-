@@ -3,6 +3,7 @@ import os
 import re
 import zipfile
 from telethon import TelegramClient, events
+import yt_dlp
 
 API_ID = int(os.environ.get("API_ID", "36234377"))
 API_HASH = os.environ.get("API_HASH", "5e199e2ae89cc1c42a6a4853951ff98f")
@@ -21,12 +22,11 @@ def prepare_session_path() -> str:
         with zipfile.ZipFile(ZIP_PATH, "r") as zf:
             zf.extractall(EXTRACT_DIR)
 
-    # گەڕان بەدوای فایلی .session لە ناو فۆڵدەری کراوەوە
     target_filename = f"{SESSION_NAME}.session"
     for root, _, files in os.walk(EXTRACT_DIR):
         if target_filename in files:
             full_session_file = os.path.join(root, target_filename)
-            return full_session_file[:-8]  # لابردنی پاشگری .session
+            return full_session_file[:-8]
 
     for root, _, files in os.walk(EXTRACT_DIR):
         for fname in files:
@@ -41,36 +41,95 @@ SESSION_PATH = prepare_session_path()
 client = TelegramClient(SESSION_PATH, API_ID, API_HASH)
 
 PRIVATE_LINK_RE = re.compile(r"https?://t\.me/c/(\d+)/(\d+)")
+WEB_URL_RE = re.compile(r"https?://[^\s]+")
+
+
+def download_web_video(url: str, out_dir: str) -> tuple[str | None, str]:
+    ydl_opts = {
+        "outtmpl": os.path.join(out_dir, "%(title).80s-%(id)s.%(ext)s"),
+        "format": "best[ext=mp4]/best",
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        title = (info.get("title") or "").strip() if isinstance(info, dict) else ""
+        filepath = ydl.prepare_filename(info) if isinstance(info, dict) else None
+
+        if filepath and not os.path.exists(filepath):
+            base, _ = os.path.splitext(filepath)
+            for ext in (".mp4", ".mkv", ".webm", ".mov"):
+                if os.path.exists(base + ext):
+                    filepath = base + ext
+                    break
+
+        if filepath and os.path.exists(filepath):
+            return filepath, title
+        return None, title
 
 
 @client.on(events.NewMessage(chats="me", outgoing=True))
 async def handler(event: events.NewMessage.Event):
     text = (event.raw_text or "").strip()
-    match = PRIVATE_LINK_RE.search(text)
-    if not match:
+    if not text:
         return
 
-    raw_channel_id = int(match.group(1))
-    message_id = int(match.group(2))
-    channel_peer = int(f"-100{raw_channel_id}")
+    tg_match = PRIVATE_LINK_RE.search(text)
+    if tg_match:
+        raw_channel_id = int(tg_match.group(1))
+        message_id = int(tg_match.group(2))
+        channel_peer = int(f"-100{raw_channel_id}")
 
-    status_msg = await event.reply("⏳ خەریکم پۆستەکە دەهێنم و ڤیدیۆکە دادەبەزێنم...")
+        status_msg = await event.reply("⏳ خەریکم پۆستەکە دەهێنم و ڤیدیۆکە دادەبەزێنم...")
+
+        file_path = None
+        try:
+            target_msg = await client.get_messages(channel_peer, ids=message_id)
+            if not target_msg or not target_msg.video:
+                await status_msg.edit("❌ هیچ ڤیدیۆیەک لەم لینکەدا نەدۆزرایەوە.")
+                return
+
+            file_path = await client.download_media(target_msg, file=DOWNLOAD_DIR)
+            if not file_path:
+                await status_msg.edit("❌ داگرتنی ڤیدیۆکە سەرکەوتوو نەبوو.")
+                return
+
+            await status_msg.edit("📤 خەریکم ڤیدیۆکە لە Saved Messages ئەپڵۆد دەکەمەوە...")
+
+            caption = target_msg.raw_text or ""
+            await client.send_file(
+                "me",
+                file_path,
+                caption=caption,
+                supports_streaming=True,
+            )
+
+            await status_msg.edit("✅ ڤیدیۆکە بە سەرکەوتوویی دابەزی و ئەپڵۆد کرایەوە.")
+        except Exception as exc:
+            await status_msg.edit(f"⚠️ هەڵەیەک ڕوویدا: `{exc}`")
+        finally:
+            if file_path and os.path.exists(file_path):
+                os.remove(file_path)
+        return
+
+    web_match = WEB_URL_RE.search(text)
+    if not web_match:
+        return
+
+    url = web_match.group(0).rstrip(".,!?)")
+    status_msg = await event.reply("🌐 خەریکم ڤیدیۆکە لە وێبسایتەکەوە دادەبەزێنم...")
 
     file_path = None
     try:
-        target_msg = await client.get_messages(channel_peer, ids=message_id)
-        if not target_msg or not target_msg.video:
-            await status_msg.edit("❌ هیچ ڤیدیۆیەک لەم لینکەدا نەدۆزرایەوە.")
-            return
-
-        file_path = await client.download_media(target_msg, file=DOWNLOAD_DIR)
-        if not file_path:
-            await status_msg.edit("❌ داگرتنی ڤیدیۆکە سەرکەوتوو نەبوو.")
+        file_path, title = await asyncio.to_thread(download_web_video, url, DOWNLOAD_DIR)
+        if not file_path or not os.path.exists(file_path):
+            await status_msg.edit("❌ نەتوانرا ڤیدیۆ لەم لینکەوە دابەزێنرێت.")
             return
 
         await status_msg.edit("📤 خەریکم ڤیدیۆکە لە Saved Messages ئەپڵۆد دەکەمەوە...")
 
-        caption = target_msg.raw_text or ""
+        caption = title or url
         await client.send_file(
             "me",
             file_path,
@@ -78,9 +137,9 @@ async def handler(event: events.NewMessage.Event):
             supports_streaming=True,
         )
 
-        await status_msg.edit("✅ ڤیدیۆکە بە سەرکەوتوویی دابەزی و ئەپڵۆد کرایەوە.")
+        await status_msg.edit("✅ ڤیدیۆکە لە وێبسایتەوە دابەزی و ئەپڵۆد کرایەوە.")
     except Exception as exc:
-        await status_msg.edit(f"⚠️ هەڵەیەک ڕوویدا: `{exc}`")
+        await status_msg.edit(f"⚠️ هەڵەیەک ڕوویدا لە داگرتنی لینکەکە: `{exc}`")
     finally:
         if file_path and os.path.exists(file_path):
             os.remove(file_path)
@@ -90,7 +149,7 @@ async def main():
     await client.connect()
     if not await client.is_user_authorized():
         await client.disconnect()
-        print("❌ سێشنەکە چالاک نییە یان دروست نییە؛ داوای ڕەقەم ناکرێت.")
+        print("❌ سێشنەکە چالاک نییە یان لۆگ ئین نەکراوە؛ داوای ڕەقەم ناکرێت.")
         return
 
     me = await client.get_me()
@@ -100,4 +159,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-                             
+    
