@@ -47,10 +47,18 @@ WEB_URL_RE = re.compile(r"https?://[^\s]+")
 def download_web_video(url: str, out_dir: str) -> tuple[str | None, str]:
     ydl_opts = {
         "outtmpl": os.path.join(out_dir, "%(title).80s-%(id)s.%(ext)s"),
-        "format": "best[ext=mp4]/best",
+        "format": "bestvideo+bestaudio/best",
+        "merge_output_format": "mp4",
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            ),
+            "Referer": url,
+        },
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
