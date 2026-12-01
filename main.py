@@ -39,7 +39,7 @@ def prepare_session() -> tuple[str, str]:
     )
     if not session_files:
         raise FileNotFoundError(
-            "هیچ فایلێکی .session لە ناو sessions.zip نەدۆزرایەوە!"
+            "هیچ فایلێکی .session لە ناو sessions.zip نەدزرایەوە!"
         )
 
     session_path = session_files[0]
