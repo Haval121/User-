@@ -39,7 +39,7 @@ def prepare_session() -> tuple[str, str]:
     )
     if not session_files:
         raise FileNotFoundError(
-            "هیچ فایلێکی .session لە ناو sessions.zip نەدزرایەوە!"
+            "هیچ فایلێکی .session لە ناو sessions.zip نەدۆزرایەوە!"
         )
 
     session_path = session_files[0]
@@ -108,5 +108,5 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
-            
+    app.run(main())
+    
