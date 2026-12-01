@@ -113,7 +113,7 @@ async def handler(event: events.NewMessage.Event):
                 supports_streaming=True,
             )
 
-            await status_msg.edit("✅ ڤیدیۆکە بە سەرکەوتوویی دابەزی و ئەپڵۆد کرایەوە.")
+            await status_msg.edit("✅ ڤیدیۆکە بە سەرکەوتوویی دابەزی و ئەپڵۆد دەکرایەوە.")
         except Exception as exc:
             await status_msg.edit(f"⚠️ هەڵەیەک ڕوویدا: `{exc}`")
         finally:
