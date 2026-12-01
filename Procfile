@@ -1,1 +1,1 @@
-worker: python a.py
+worker: python main.py
