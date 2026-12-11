@@ -1,2 +1,2 @@
-pyrogram
-requests
+telethon
+yt-dlp
