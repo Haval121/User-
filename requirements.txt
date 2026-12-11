@@ -1,3 +1,2 @@
-kurigram
-tgcrypto
-
+pyrogram
+requests
