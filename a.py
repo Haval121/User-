@@ -43,6 +43,11 @@ client = TelegramClient(SESSION_PATH, API_ID, API_HASH)
 PRIVATE_LINK_RE = re.compile(r"https?://t\.me/c/(\d+)/(\d+)")
 WEB_URL_RE = re.compile(r"https?://[^\s]+")
 
+# چاوەڕوانی هەڵبژاردنی (1 یان 2) بۆ هەر لینکێکی وێبسایت
+pending_web_choices: dict[int, str] = {}
+
+SUBTITLE_EXTS = (".srt", ".vtt", ".ass", ".ssa", ".lrc", ".sub")
+
 
 def download_web_video(url: str, out_dir: str) -> tuple[str | None, str]:
     ydl_opts = {
@@ -75,6 +80,44 @@ def download_web_video(url: str, out_dir: str) -> tuple[str | None, str]:
         if filepath and os.path.exists(filepath):
             return filepath, title
         return None, title
+
+
+def download_web_subtitles(url: str, out_dir: str) -> tuple[list[str], str]:
+    sub_dir = os.path.join(out_dir, f"subs_{abs(hash(url))}")
+    os.makedirs(sub_dir, exist_ok=True)
+
+    ydl_opts = {
+        "outtmpl": os.path.join(sub_dir, "%(title).80s-%(id)s.%(ext)s"),
+        "skip_download": True,
+        "writesubtitles": True,
+        "writeautomaticsub": True,
+        "subtitleslangs": ["all"],
+        "subtitlesformat": "srt/best",
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            ),
+            "Referer": url,
+        },
+    }
+
+    title = ""
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        if isinstance(info, dict):
+            title = (info.get("title") or "").strip()
+
+    found_files: list[str] = []
+    for root, _, files in os.walk(sub_dir):
+        for fname in files:
+            if fname.lower().endswith(SUBTITLE_EXTS):
+                found_files.append(os.path.join(root, fname))
+
+    return found_files, title
 
 
 @client.on(events.NewMessage(chats="me", outgoing=True))
@@ -121,36 +164,80 @@ async def handler(event: events.NewMessage.Event):
                 os.remove(file_path)
         return
 
+    # ئەگەر بەکارهێنەر ژمارە 1 یان 2 بنێرێت دوای ناردنی لینکی سایت
+    if text in ("1", "2") and event.sender_id in pending_web_choices:
+        url = pending_web_choices.pop(event.sender_id)
+
+        if text == "1":
+            status_msg = await event.reply("🌐 خەریکم ڤیدیۆکە لە وێبسایتەکەوە دادەبەزێنم...")
+            file_path = None
+            try:
+                file_path, title = await asyncio.to_thread(download_web_video, url, DOWNLOAD_DIR)
+                if not file_path or not os.path.exists(file_path):
+                    await status_msg.edit("❌ نەتوانرا ڤیدیۆ لەم لینکەوە دابەزێنرێت.")
+                    return
+
+                await status_msg.edit("📤 خەریکم ڤیدیۆکە لە Saved Messages ئەپڵۆد دەکەمەوە...")
+
+                caption = title or url
+                await client.send_file(
+                    "me",
+                    file_path,
+                    caption=caption,
+                    supports_streaming=True,
+                )
+
+                await status_msg.edit("✅ ڤیدیۆکە لە وێبسایتەوە دابەزی و ئەپڵۆد کرایەوە.")
+            except Exception as exc:
+                await status_msg.edit(f"⚠️ هەڵەیەک ڕوویدا لە داگرتنی لینکەکە: `{exc}`")
+            finally:
+                if file_path and os.path.exists(file_path):
+                    os.remove(file_path)
+            return
+
+        if text == "2":
+            status_msg = await event.reply("📝 خەریکم لە سایتەکە بەدوای فایلی subtitle دەگەڕێم و دای دەبەزێنم...")
+            sub_files: list[str] = []
+            try:
+                sub_files, title = await asyncio.to_thread(download_web_subtitles, url, DOWNLOAD_DIR)
+                if not sub_files:
+                    await status_msg.edit("❌ هیچ فایلی subtitle لەم لینکەدا نەدۆزرایەوە.")
+                    return
+
+                await status_msg.edit("📤 خەریکم فایلی subtitle لە Saved Messages ئەپڵۆد دەکەم...")
+
+                for sub_path in sub_files:
+                    if os.path.exists(sub_path):
+                        sub_caption = title or os.path.basename(sub_path)
+                        await client.send_file(
+                            "me",
+                            sub_path,
+                            caption=sub_caption,
+                        )
+
+                await status_msg.edit("✅ فایلی subtitle بە سەرکەوتوویی دابەزی و نێردرایەوە.")
+            except Exception as exc:
+                await status_msg.edit(f"⚠️ هەڵەیەک ڕوویدا لە هێنانی subtitle: `{exc}`")
+            finally:
+                for sub_path in sub_files:
+                    if os.path.exists(sub_path):
+                        os.remove(sub_path)
+                    parent_dir = os.path.dirname(sub_path)
+                    if os.path.isdir(parent_dir) and not os.listdir(parent_dir):
+                        os.rmdir(parent_dir)
+            return
+
     web_match = WEB_URL_RE.search(text)
     if not web_match:
         return
 
     url = web_match.group(0).rstrip(".,!?)")
-    status_msg = await event.reply("🌐 خەریکم ڤیدیۆکە لە وێبسایتەکەوە دادەبەزێنم...")
-
-    file_path = None
-    try:
-        file_path, title = await asyncio.to_thread(download_web_video, url, DOWNLOAD_DIR)
-        if not file_path or not os.path.exists(file_path):
-            await status_msg.edit("❌ نەتوانرا ڤیدیۆ لەم لینکەوە دابەزێنرێت.")
-            return
-
-        await status_msg.edit("📤 خەریکم ڤیدیۆکە لە Saved Messages ئەپڵۆد دەکەمەوە...")
-
-        caption = title or url
-        await client.send_file(
-            "me",
-            file_path,
-            caption=caption,
-            supports_streaming=True,
-        )
-
-        await status_msg.edit("✅ ڤیدیۆکە لە وێبسایتەوە دابەزی و ئەپڵۆد کرایەوە.")
-    except Exception as exc:
-        await status_msg.edit(f"⚠️ هەڵەیەک ڕوویدا لە داگرتنی لینکەکە: `{exc}`")
-    finally:
-        if file_path and os.path.exists(file_path):
-            os.remove(file_path)
+    pending_web_choices[event.sender_id] = url
+    await event.reply(
+        "کامەیانت دەوێت؟\n"
+        "1 - ڤیدیۆ\n"
+        "2 - فایلی subtitle"
+    )
 
 
 async def main():
@@ -167,5 +254,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-
     
