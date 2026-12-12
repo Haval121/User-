@@ -237,4 +237,26 @@ async def handler(event: events.NewMessage.Event):
         return
 
     url = web_match.group(0).rstrip(".,!?)")
-    pending_web_choices[event.sender_
+    pending_web_choices[event.sender_id] = url
+    await event.reply(
+        "کامەیانت دەوێت؟\n"
+        "1 - ڤیدیۆ\n"
+        "2 - فایلی subtitle"
+    )
+
+
+async def main():
+    await client.connect()
+    if not await client.is_user_authorized():
+        await client.disconnect()
+        print("❌ سێشنەکە چالاک نییە یان لۆگ ئین نەکراوە؛ داوای ڕەقەم ناکرێت.")
+        return
+
+    me = await client.get_me()
+    print(f"✅ لە Railway بە سەرکەوتوویی چووە ژوورەوە وەک: {me.first_name}")
+    await client.run_until_disconnected()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+    
