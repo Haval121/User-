@@ -4,6 +4,7 @@ import re
 import zipfile
 from telethon import TelegramClient, events
 import yt_dlp
+from yt_dlp.networking.impersonate import ImpersonateTarget
 
 API_ID = int(os.environ.get("API_ID", "36234377"))
 API_HASH = os.environ.get("API_HASH", "5e199e2ae89cc1c42a6a4853951ff98f")
@@ -57,6 +58,8 @@ def download_web_video(url: str, out_dir: str) -> tuple[str | None, str]:
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
+        "impersonate": ImpersonateTarget("chrome"),
+        "extractor_args": {"generic": {"impersonate": ["chrome"]}},
         "http_headers": {
             "User-Agent": (
                 "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
@@ -96,6 +99,8 @@ def download_web_subtitles(url: str, out_dir: str) -> tuple[list[str], str]:
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
+        "impersonate": ImpersonateTarget("chrome"),
+        "extractor_args": {"generic": {"impersonate": ["chrome"]}},
         "http_headers": {
             "User-Agent": (
                 "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
@@ -204,7 +209,7 @@ async def handler(event: events.NewMessage.Event):
                     await status_msg.edit("❌ هیچ فایلی subtitle لەم لینکەدا نەدۆزرایەوە.")
                     return
 
-                await status_msg.edit("📤 خەریکم فایلی subtitle لە Saved Messages ئەپڵۆد دەکەم...")
+                await status_msg.edit("📤 خەریکم فایلی subtitle لە Saved Messages ئەپڵۆد دەکەمەوە...")
 
                 for sub_path in sub_files:
                     if os.path.exists(sub_path):
@@ -232,26 +237,4 @@ async def handler(event: events.NewMessage.Event):
         return
 
     url = web_match.group(0).rstrip(".,!?)")
-    pending_web_choices[event.sender_id] = url
-    await event.reply(
-        "کامەیانت دەوێت؟\n"
-        "1 - ڤیدیۆ\n"
-        "2 - فایلی subtitle"
-    )
-
-
-async def main():
-    await client.connect()
-    if not await client.is_user_authorized():
-        await client.disconnect()
-        print("❌ سێشنەکە چالاک نییە یان لۆگ ئین نەکراوە؛ داوای ڕەقەم ناکرێت.")
-        return
-
-    me = await client.get_me()
-    print(f"✅ لە Railway بە سەرکەوتوویی چووە ژوورەوە وەک: {me.first_name}")
-    await client.run_until_disconnected()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
-    
+    pending_web_choices[event.sender_
