@@ -147,7 +147,7 @@ async def handler(event: events.NewMessage.Event):
 
         await status_msg.edit("✅ ڤیدیۆکە لە وێبسایتەوە دابەزی و ئەپڵۆد کرایەوە.")
     except Exception as exc:
-        await status_msg.edit(f"⚠️ هەڵەیەک ڕوویدا لە داگرتنی لینکەکە: `{exc}`")
+        await status_msg.edit(f"⚠️ هەڵەیەک ڕوویدا لە داگتنی لینکەکە: `{exc}`")
     finally:
         if file_path and os.path.exists(file_path):
             os.remove(file_path)
